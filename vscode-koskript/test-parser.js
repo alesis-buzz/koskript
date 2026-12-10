@@ -37,6 +37,7 @@ const validSnippets = {
   "typed method and field": "class A {\n  public x: int = 0\n  public fun f(a: int) int { return a }\n}",
   "typed assignment": "let a = 1\na: int = 2",
   "dotted type": "let p: mod.Point = 1",
+  "strict directive": "!strict\nconst a: int = 20",
 };
 
 for (const [name, code] of Object.entries(validSnippets)) {

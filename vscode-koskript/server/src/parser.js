@@ -106,7 +106,7 @@ function tokenize(code) {
       pos += 2;
       continue;
     }
-    if ("+-*/%><()[]{},:.=@".includes(ch)) {
+    if ("+-*/%><()[]{},:.=@!".includes(ch)) {
       push(ch, ch, pos);
       pos++;
       continue;
@@ -146,6 +146,15 @@ class Parser {
   }
   parseStatement() {
     const t = this.current().type;
+    if (t === "!") {
+      this.pos++;
+      const word = this.current();
+      if (word.type !== "NAME" || word.value !== "strict") {
+        this.fail("Expected !strict", word);
+      }
+      this.pos++;
+      return {type:"StrictDirective"};
+    }
     if (t === "@") {
       while (this.accept("@")) {
         this.parseDottedName();
