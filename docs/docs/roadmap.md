@@ -20,24 +20,19 @@ and the known limitations.
 - Python interop: values, callables, objects and classes (dunder attributes are blocked)
 - [Standard library](standard-library.md): core builtins plus `map`, `array`, `string`, `bytes`, `math` and `json`
 - Compiled execution engine (AST to Python code) with lexical slot resolution
+- Native pure Python parser (no dependency) replacing the Lark front end
 - Line-based statement continuation: a `.`, `::`, `[` or `(` that starts a
   line ends the expression above it instead of chaining (both parsers)
 - PyPI package
 
 ## Next
 
-- Make the native parser the default. It is written and verified against the
-  grammar, and it is already available behind
-  `KoskriptRuntime(native_parser_experiment=True)`: no dependency, ~6x faster
-  parsing and a ~8x faster start. The default is still Lark until it has been
-  validated in production.
 - Runtime error locations: include line and column in runtime errors (syntax
   errors already have them).
 - Index assignment (`items[0] = 9`) and compound assignment (`+=`, `-=`, `*=`,
   `/=`, `%=`).
-- Wrap host exceptions raised while evaluating (for example `ZeroDivisionError`)
-  as `Errors.RuntimeError`.
-- A CI pipeline running the committed test suite.
+- Expand the test suite beyond the lexer/parser (runtime, stdlib, imports and
+  LSP framing).
 
 ## Later
 
@@ -77,9 +72,7 @@ own `compile()` is now the single biggest phase, so the next wins are inline
 caches for member access, emitting less code per name, and a bytecode VM in the
 long term.
 
-The front end has an experimental pure Python alternative: a hand written
-scanner and recursive descent parser that reads the same grammar and builds the
-same AST. It parses about **6x faster** than Lark's parse plus transform, and it
-removes the LALR table build that used to run on every import. It is opt-in with
-`KoskriptRuntime(native_parser_experiment=True)` until it replaces Lark as the
-default.
+The front end is a hand written scanner and recursive descent parser. It
+parses about **6x faster** than the Lark front end it replaced in 1.5.0 and
+removes the LALR table build that used to run on every import. It has no
+external dependency.
