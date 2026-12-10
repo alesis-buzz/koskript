@@ -61,6 +61,16 @@ class KoskriptInterpreter(object):
             return chunk(scope)
         except (BreakSignal, ContinueSignal) as signal:
             raise Errors.RuntimeError(f"'{signal}' outside of a loop")
+        except (ThrownSignal, Errors.SyntaxError, Errors.NameError,
+                Errors.MismatchType, Errors.ProtectedObject,
+                Errors.RuntimeError, Errors.KoskriptError):
+            raise
+        except Exception as exc:
+            # Host failures (ZeroDivisionError, TypeError raised by an exposed
+            # Python callable, ...) should reach embedders with the same
+            # Errors.* surface as every other runtime failure. The original
+            # exception stays available as __cause__.
+            raise Errors.RuntimeError(str(exc)) from exc
 
     def _sync_scope(self, scope: Scope):
         values = scope.values
