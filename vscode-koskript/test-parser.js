@@ -31,6 +31,12 @@ const validSnippets = {
   "qualified new": "print(new Utils.Point(1).x)",
   "lambdas": 'let add = (a, b) { return a + b }\nlet zero = () { return 0 }',
   "index and unary minus": "let x = [1, 2][-1]",
+  "typed const": "const a: int = 20",
+  "typed let": "let x: float = 1.5",
+  "typed function": "fun b(a: int) float { return a + 0.5 }",
+  "typed method and field": "class A {\n  public x: int = 0\n  public fun f(a: int) int { return a }\n}",
+  "typed assignment": "let a = 1\na: int = 2",
+  "dotted type": "let p: mod.Point = 1",
 };
 
 for (const [name, code] of Object.entries(validSnippets)) {
@@ -39,6 +45,10 @@ for (const [name, code] of Object.entries(validSnippets)) {
 
 check("parse bodyless header with allowBodyless", () => {
   parse("fun add(a, b)\nclass Point {\n  public fun move(dx, dy)\n}", { allowBodyless: true });
+});
+
+check("parse typed bodyless header with allowBodyless", () => {
+  parse("fun add(a: int, b: int) int\nclass Point {\n  public x: float = 0.0\n  public fun move(dx: float) float\n}", { allowBodyless: true });
 });
 
 check("reject a bodyless function in a .kos file", () => {

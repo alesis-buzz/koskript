@@ -175,12 +175,19 @@ class Parser {
     if (t === "CONTINUE") { this.pos++; return {type:"ContinueStmt"}; }
     // expression statement
     this.parseExpression();
-    if (this.accept("=")) this.parseExpression();
+    if (this.accept(":")) {
+      this.parseType();
+      this.expect("=");
+      this.parseExpression();
+    } else if (this.accept("=")) {
+      this.parseExpression();
+    }
     return {type:"ExprStmt"};
   }
   parseDeclaration() {
     this.pos++; // let/const
     this.expect("NAME");
+    if (this.accept(":")) this.parseType();
     this.expect("=");
     this.parseExpression();
     return {type:"Decl"};
@@ -189,6 +196,7 @@ class Parser {
     this.pos++; // fun/wrapper
     this.expect("NAME");
     this.parseParameters();
+    this.parseOptionalReturnType();
     if (this.check("{")) this.parseBlock();
     else if (!this.allowBodyless) this.fail("Expected {");
     return {type:"FnDef"};
@@ -197,9 +205,23 @@ class Parser {
     this.expect("(");
     if (!this.check(")")) {
       this.expect("NAME");
-      while (this.accept(",")) this.expect("NAME");
+      if (this.accept(":")) this.parseType();
+      while (this.accept(",")) {
+        this.expect("NAME");
+        if (this.accept(":")) this.parseType();
+      }
     }
     this.expect(")");
+  }
+  parseType() {
+    this.expect("NAME");
+    while (this.accept(".")) this.expect("NAME");
+  }
+  parseOptionalReturnType() {
+    const prev = this.tokens[this.pos - 1];
+    if (this.check("NAME") && this.current().line === prev.line) {
+      this.parseType();
+    }
   }
   parseClass() {
     this.pos++; // class
@@ -217,8 +239,9 @@ class Parser {
       if (this.check("FUN") || this.check("WRAPPER")) this.parseFunction();
       else if (this.check("CONSTRUCTOR")) { this.pos++; this.parseParameters(); this.parseBlock(); }
       else {
-        // field: NAME [= expr]
+        // field: NAME [: type] [= expr]
         this.expect("NAME");
+        if (this.accept(":")) this.parseType();
         if (this.accept("=")) this.parseExpression();
       }
     }
