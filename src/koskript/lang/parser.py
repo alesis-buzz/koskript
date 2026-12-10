@@ -195,11 +195,12 @@ class Parser(object):
         keyword = self._current().type
         self.pos += 1
         name = self._expect("NAME", _NAMES).value
+        annotation = self.parse_optional_type()
         self._expect("=", ("'='",))
         value = self.parse_expression()
         if keyword == "let":
-            return LocalDecl(name=name, value=value)
-        return ConstDecl(name=name, value=value)
+            return LocalDecl(name=name, value=value, type=annotation)
+        return ConstDecl(name=name, value=value, type=annotation)
 
     def parse_expression_statement(self):
         """An expression, a `name = value` declaration or `target.name = value`."""
@@ -207,15 +208,24 @@ class Parser(object):
         target = self.parse_expression()
         end = self.pos
 
-        if not self._accept("="):
-            return target
+        annotation = None
+        if type(target) is NameRef and end == start + 1 \
+                and self._check(":"):
+            self.pos += 1
+            annotation = self.parse_type()
+
+        if annotation is None:
+            if not self._accept("="):
+                return target
+        else:
+            self._expect("=", ("'='",))
 
         value = self.parse_expression()
         # `name = value` is a declaration and `target.name = value` is a member
         # assignment. A parenthesized target is neither: `decl` starts with a
         # NAME token, so `(a) = 1` is a syntax error.
         if type(target) is NameRef and end == start + 1:
-            return DeclStmt(name=target.name, value=value)
+            return DeclStmt(name=target.name, value=value, type=annotation)
         if type(target) is MemberAccess and len(target.attrs) == 1:
             return MemberAssign(target=target.name,
                                 attr=target.attrs[0].name, value=value)
@@ -314,23 +324,52 @@ class Parser(object):
         """`fn name(params) { }` and its `wrapper` counterpart."""
         self.pos += 1
         name = self._expect("NAME", _NAMES).value
-        params = self.parse_parameters()
+        params, param_types = self.parse_parameters()
+        return_type = self.parse_optional_return_type()
         body = self._parse_optional_block()
         if decorators:
             return FnDef(name=name, params=params, body=body,
-                         decorators=decorators, implicit_return=implicit_return)
+                         decorators=decorators, implicit_return=implicit_return,
+                         param_types=param_types, return_type=return_type)
         return FnDef(name=name, params=params, body=body,
-                     implicit_return=implicit_return)
+                     implicit_return=implicit_return,
+                     param_types=param_types, return_type=return_type)
 
-    def parse_parameters(self) -> list:
+    def parse_parameters(self):
+        """Return ``(names, types)`` for a parameter list."""
         self._expect("(", ("'('",))
         params = []
+        types = []
         if not self._check(")"):
             params.append(self._expect("NAME", _NAMES).value)
+            types.append(self.parse_optional_type())
             while self._accept(","):
                 params.append(self._expect("NAME", _NAMES).value)
+                types.append(self.parse_optional_type())
         self._expect(")", ("',' or ')'",))
-        return params
+        return params, types
+
+    def parse_optional_type(self):
+        """` : Type` after a name, or ``None`` when it is absent."""
+        if not self._accept(":"):
+            return None
+        return self.parse_type()
+
+    def parse_type(self):
+        """A type annotation: a (possibly qualified) name."""
+        return _qualified_name(self.parse_dotted_name())
+
+    def parse_optional_return_type(self):
+        """A return type after the parameter list: `fun f() int { }`.
+
+        The type stays on the same line as the closing parenthesis, so a
+        bodyless declaration followed by another statement is not mistaken
+        for a return type.
+        """
+        token = self._current()
+        if token.type != "NAME" or token.line_start:
+            return None
+        return self.parse_type()
 
     def parse_decorated(self):
         """A `fn` or `wrapper` preceded by one or more decorators."""
@@ -358,7 +397,7 @@ class Parser(object):
     def parse_error_def(self):
         self.pos += 1
         name = self._expect("NAME", _NAMES).value
-        params = self.parse_parameters()
+        params, _param_types = self.parse_parameters()
         return ErrorDef(name=name, params=params, body=self.parse_block())
 
     def parse_import(self):
@@ -422,28 +461,35 @@ class Parser(object):
                         "constructors.", ("a name", "'fn'", "'constructor'"))
         name = self._current().value
         self.pos += 1
+        annotation = self.parse_optional_type()
         self._expect("=", ("'='",))
         return ClassField(name=name, value=self.parse_expression(),
-                          modifiers=modifiers)
+                          modifiers=modifiers, type=annotation)
 
     def parse_method(self, modifiers, decorators=None):
         self._expect("fun", ("'fun'",))
         name = self._expect("NAME", ("a method name",)).value
-        params = self.parse_parameters()
+        params, param_types = self.parse_parameters()
+        return_type = self.parse_optional_return_type()
         body = self._parse_optional_block()
         if decorators:
             return ClassMethod(name=name, params=params, body=body,
                                modifiers=modifiers, is_constructor=False,
-                               decorators=decorators)
+                               decorators=decorators,
+                               param_types=param_types,
+                               return_type=return_type)
         return ClassMethod(name=name, params=params, body=body,
-                           modifiers=modifiers, is_constructor=False)
+                           modifiers=modifiers, is_constructor=False,
+                           param_types=param_types, return_type=return_type)
 
     def parse_constructor(self, modifiers):
         self.pos += 1
-        params = self.parse_parameters()
+        params, param_types = self.parse_parameters()
+        return_type = self.parse_optional_return_type()
         return ClassMethod(name="constructor", params=params,
                            body=self.parse_block(), modifiers=modifiers,
-                           is_constructor=True)
+                           is_constructor=True, param_types=param_types,
+                           return_type=return_type)
 
     # EXPRESSIONS ##############################################################
 

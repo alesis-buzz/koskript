@@ -45,13 +45,14 @@ class ThrownSignal(Exception):
         super().__init__(str(instance))
 
 # Node Objects
-LocalDecl = namedtuple("LocalDecl", ["name", "value"])
-ConstDecl = namedtuple("ConstDecl", ["name", "value"])
-DeclStmt = namedtuple("DeclStmt", ["name", "value"])
+LocalDecl = namedtuple("LocalDecl", ["name", "value", "type"], defaults=(None,))
+ConstDecl = namedtuple("ConstDecl", ["name", "value", "type"], defaults=(None,))
+DeclStmt = namedtuple("DeclStmt", ["name", "value", "type"], defaults=(None,))
 MemberAssign = namedtuple("MemberAssign", ["target", "attr", "value"])
 ReturnStmt = namedtuple("ReturnStmt", ["value"])
-FnDef  = namedtuple("FnDef",  ["name", "params", "body", "decorators", "implicit_return"],
-                    defaults=((), False))
+FnDef  = namedtuple("FnDef",  ["name", "params", "body", "decorators",
+                               "implicit_return", "param_types", "return_type"],
+                    defaults=((), False, (), None))
 FnCall = namedtuple("FnCall", ["name", "args"])
 KwArg = namedtuple("KwArg", ["name", "value"])
 LambdaFnDef = namedtuple("LambdaFnDef", ["params", "body"])
@@ -64,9 +65,12 @@ TryStmt = namedtuple("TryStmt", ["body", "catch_name", "catch_body", "finally_bo
 
 # Class objects
 ClassDef = namedtuple("ClassDef", ["name", "parent", "parent_name", "fields", "methods", "constructors"])
-ClassField = namedtuple("ClassField", ["name", "value", "modifiers"])
-ClassMethod = namedtuple("ClassMethod", ["name", "params", "body", "modifiers", "is_constructor", "decorators"],
-                         defaults=((),))
+ClassField = namedtuple("ClassField", ["name", "value", "modifiers", "type"],
+                        defaults=(None,))
+ClassMethod = namedtuple("ClassMethod", ["name", "params", "body", "modifiers",
+                                         "is_constructor", "decorators",
+                                         "param_types", "return_type"],
+                         defaults=((), (), None))
 
 # Namespaces
 NamespaceDef = namedtuple("NamespaceDef", ["name", "body"])

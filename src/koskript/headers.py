@@ -17,6 +17,8 @@ def _collect(statements, symbols):
             symbols["functions"].append({
                 "name": stmt.name,
                 "params": list(stmt.params),
+                "param_types": list(stmt.param_types),
+                "return_type": stmt.return_type,
             })
         elif kind is emtypes.ClassDef:
             methods = []
@@ -24,6 +26,8 @@ def _collect(statements, symbols):
                 methods.append({
                     "name": method.name,
                     "params": list(method.params),
+                    "param_types": list(method.param_types),
+                    "return_type": method.return_type,
                     "modifiers": list(method.modifiers),
                 })
             symbols["classes"].append({
@@ -31,7 +35,8 @@ def _collect(statements, symbols):
                 "parent": stmt.parent_name,
                 "methods": methods,
                 "fields": [
-                    {"name": f.name, "modifiers": list(f.modifiers)}
+                    {"name": f.name, "type": f.type,
+                     "modifiers": list(f.modifiers)}
                     for f in stmt.fields
                 ],
             })
