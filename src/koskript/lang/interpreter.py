@@ -188,8 +188,10 @@ class KoskriptInterpreter(object):
         params = list(params)
         values = list(values or [])
         n = len(params)
+        # Extra positional arguments are ignored (documented behaviour, kept
+        # from the pre-1.5 call path). Missing ones are bound to null.
         if len(values) > n:
-            raise Errors.RuntimeError("too many positional arguments")
+            values = values[:n]
         result = [None] * n
         for index, value in enumerate(values):
             result[index] = value
