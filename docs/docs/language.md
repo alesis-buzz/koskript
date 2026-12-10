@@ -85,6 +85,40 @@ CONFIG.debug = false   // ok, the binding is constant, not the contents
 PI = 3.0               // error: cannot modify a constant value
 ```
 
+## Type annotations
+
+Koskript accepts optional type annotations. They are documentation: the
+runtime does **not** enforce them (non-strict typing), so a value of another
+type is still accepted.
+
+```koskript
+const a: int = 20
+let name: string = "Ana"
+let ratio: float = 0.5
+
+fun count(items: array) int {
+    return len(items)
+}
+
+fun average(a: float, b: float) float {
+    return (a + b) / 2
+}
+
+class User {
+    public age: int = 0
+    public fun rename(name: string) string { return name }
+}
+```
+
+- Declarations: `let name: Type = value` and `const NAME: Type = value`.
+- Parameters: `fun f(a: int, b: string)`.
+- Return types go after the parameter list: `fun f() float { ... }`.
+- Class fields and methods use the same syntax.
+- A type is a name or a dotted name (`mod.Point`). Unknown names are accepted
+  because nothing is checked at runtime.
+- `.kosh` headers expose the annotations to tooling; they never change
+  execution.
+
 ## Functions
 
 ```koskript
