@@ -45,9 +45,8 @@ class Dog extends Animal {
 
 const rex = new Dog("Rex")
 
-print(rex.describe())      // woof Rex (dynamic dispatch)
-print(rex::describe())     // same, called with `::` from outside
-print(rex.parent_speak())  // ...
+print(rex::describe())     // woof Rex (dynamic dispatch)
+print(rex::parent_speak()) // ...
 print(Dog.kingdom())       // animalia (statics always use `.`)
 ```
 

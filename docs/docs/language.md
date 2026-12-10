@@ -409,11 +409,11 @@ Assignment to a map key uses the same syntax:
 user.age = 18
 ```
 
-On class instances the same `.` reads fields and calls methods
-(`rex.speak()`), while `::` is reserved for instance methods: `::Method()`
-inside a class, `instance::Method()` from outside and `super::Method()` for
-the parent implementation. See [Dot vs double colon](classes.md#dot-vs-double-colon)
-for the full comparison.
+On class instances the same `.` reads fields and map keys (`rex.name`), while
+`::` is reserved for instance methods: `::Method()` inside a class,
+`instance::Method()` from outside and `super::Method()` for the parent
+implementation. See [Dot vs double colon](classes.md#dot-vs-double-colon) for
+the full comparison.
 
 ## Index Access
 

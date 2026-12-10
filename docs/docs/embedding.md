@@ -20,7 +20,7 @@ Arguments:
 |---|---|
 | `globals_map` | Mapping of names to Python values. Registered after the standard library, so it overrides it. |
 | `stdlib` | `True` (default) registers the [standard library](standard-library.md). |
-| `native_parser_experiment` | `False` (default) parses with Lark. `True` uses the experimental pure Python parser. |
+| `native_parser_experiment` | Deprecated and ignored. The native parser is now the only front end. |
 
 A runtime owns its interpreter state: globals, scopes and the standard library
 namespaces. It is not thread-safe — create one runtime per thread or guard
@@ -28,34 +28,19 @@ access yourself.
 
 ## The parser
 
-Scripts are parsed with [Lark](https://github.com/lark-parser/lark), the
-default and stable front end.
+Scripts are parsed by the scanner and recursive descent parser written in pure
+Python ([`koskript/lang/parser.py`](../src/koskript/parser.py)). It needs no
+external dependency — `import koskript` never loads a third-party parser — and
+it parses about 6x faster than the old Lark front end it replaced in 1.5.0.
 
-`native_parser_experiment=True` switches to the experimental scanner and
-recursive descent parser written in pure Python
-([`koskript/lang/parser.py`](../src/koskript/lang/parser.py)). It reads the
-same [`grammar.lark`](../src/koskript/grammar.lark) and builds the same AST, so
-scripts behave identically, but:
-
-- it needs **no dependency**: `import koskript` never loads Lark, and neither
-  runtime does;
-- it starts faster, because the LALR tables are not built (≈35 ms instead of
-  ≈280 ms to the first script);
-- it parses about **6x faster** (≈15 ms for 55 kB instead of ≈87 ms), which
-  also makes a small `execute()` about 1.8x faster end to end.
-
-It is **experimental**: the syntax it accepts is verified against the grammar
-and against Lark, but the flag may change or disappear before the native parser
-becomes the default.
+The `native_parser_experiment` argument is kept only for backwards
+compatibility: the native parser is always used and the flag no longer changes
+behavior.
 
 ```python
-runtime = KoskriptRuntime(native_parser_experiment=True)
+runtime = KoskriptRuntime()
 runtime.execute("return 1 + 2")     # 3
 ```
-
-A runtime that uses the default parser without Lark installed raises
-`Errors.RuntimeError` when it is created, telling you to install it or to pass
-the flag.
 
 ## Executing code
 
@@ -223,22 +208,7 @@ runtime.register_many(build_globals())
 
 ## Parsing only
 
-If you need the raw tree or AST for tooling, the runtime exposes the Lark
-grammar and the transformer as module-level objects:
-
-```python
-from koskript import grammar
-from koskript.lang.astgen import KoskriptTransformer
-
-tree = grammar.parse("1 + 2")
-ast = KoskriptTransformer().transform(tree)
-```
-
-`grammar` builds its LALR tables the first time you parse, not when the package
-is imported.
-
-The native parser exposes its scanner and its own entry point, which return the
-same AST without needing Lark:
+If you need the AST for tooling, the parser exposes a single entry point:
 
 ```python
 from koskript.lang.parser import parse

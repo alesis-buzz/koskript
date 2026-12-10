@@ -14,9 +14,8 @@ Or clone the repository and import it directly:
 git clone https://github.com/alesis-buzz/koskript.git
 ```
 
-Koskript requires Python 3.10+ and [Lark](https://github.com/lark-parser/lark).
-Lark powers the default parser; the experimental native parser
-(`KoskriptRuntime(native_parser_experiment=True)`) needs no dependency.
+Koskript requires Python 3.10+ and has **no runtime dependencies**: the
+scanner, parser and compiler ship inside the package.
 
 ## Your first script
 
