@@ -119,6 +119,36 @@ class User {
 - `.kosh` headers expose the annotations to tooling; they never change
   execution.
 
+### Strict typing with `!strict`
+
+Add `!strict` as the first statement of a source to enforce its annotations at
+runtime:
+
+```koskript
+!strict
+
+const a: int = 20
+
+fun average(a: float, b: float) float {
+    return (a + b) / 2
+}
+
+print(average(1, 2))
+```
+
+- Declarations, field initializers and field assignments are checked.
+- Parameters are checked on every call and return values on every return.
+- Supported names: `int`, `float` (`number`), `string` (`str`), `bytes`,
+  `bool`, `null` (`void`), `array`, `map`, `function`, `class`, `instance`,
+  `namespace`, `module`, `error`, `any`, and user class names (subclasses
+  included).
+- `float` and `number` accept integers; `int` does not accept `bool`.
+- A mismatch raises `Errors.MismatchType`.
+- The directive applies to the source that contains it; imported modules keep
+  their own mode.
+
+Without `!strict`, annotations are documentation only.
+
 ## Functions
 
 ```koskript
