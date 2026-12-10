@@ -41,11 +41,14 @@ def read_message():
 
 
 def send_message(message):
-    body = json.dumps(message, ensure_ascii=False)
-    data = body.encode("utf-8")
-    sys.stdout.write(f"Content-Length: {len(data)}\r\n\r\n")
-    sys.stdout.buffer.write(data)
-    sys.stdout.flush()
+    body = json.dumps(message, ensure_ascii=False).encode("utf-8")
+    header = f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
+    # Write the whole frame through the binary buffer in one call: mixing
+    # sys.stdout (text) and sys.stdout.buffer (binary) can flush the body
+    # before the header and corrupt the JSON-RPC stream.
+    out = sys.stdout.buffer
+    out.write(header + body)
+    out.flush()
 
 
 class DocumentStore:
