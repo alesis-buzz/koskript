@@ -55,7 +55,7 @@ _DOUBLE_OPERATORS = {
     ":": "::",
 }
 
-_SINGLE_OPERATORS = frozenset("+-*/%><()[]{},:.=@")
+_SINGLE_OPERATORS = frozenset("+-*/%><()[]{},:.=@!")
 
 _WHITESPACE = " \t\r\n"
 _DIGITS = "0123456789"

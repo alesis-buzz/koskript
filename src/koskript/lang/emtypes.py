@@ -74,6 +74,7 @@ ClassMethod = namedtuple("ClassMethod", ["name", "params", "body", "modifiers",
 
 # Namespaces
 NamespaceDef = namedtuple("NamespaceDef", ["name", "body"])
+StrictDirective = namedtuple("StrictDirective", [])
 
 # Class expressions
 NewExpr = namedtuple("NewExpr", ["target", "args", "label"])
@@ -177,16 +178,20 @@ class Function(object):
     ``interp`` lets host Python code call the function directly: ``fn(1, 2)``.
     """
 
-    __slots__ = ("params", "code", "closure", "frame", "name", "interp")
+    __slots__ = ("params", "code", "closure", "frame", "name", "interp",
+                 "param_types", "return_type", "strict")
 
     def __init__(self, params, code, closure, frame=None, name="<lambda>",
-                 interp=None):
+                 interp=None, param_types=(), return_type=None, strict=False):
         self.params = params
         self.code = code
         self.closure = closure
         self.frame = frame
         self.name = name
         self.interp = interp
+        self.param_types = tuple(param_types)
+        self.return_type = return_type
+        self.strict = strict
 
     def __call__(self, *args):
         interp = self.interp
@@ -277,10 +282,11 @@ class MethodInfo(object):
 
     __slots__ = ("name", "params", "body", "visibility", "static",
                  "is_constructor", "defining_class", "closure", "code",
-                 "decorated")
+                 "decorated", "param_types", "return_type", "strict")
 
     def __init__(self, name: str, params: list, body: list, modifiers: list = None,
-                 is_constructor: bool = False):
+                 is_constructor: bool = False, param_types=(),
+                 return_type=None, strict=False):
         visibility, static = _resolve_modifiers(name, modifiers or [])
         self.name = name
         self.params = params
@@ -292,6 +298,9 @@ class MethodInfo(object):
         self.closure = None
         self.code = None
         self.decorated = None
+        self.param_types = tuple(param_types)
+        self.return_type = return_type
+        self.strict = strict
 
     def __repr__(self):
         kind = "constructor" if self.is_constructor else ("static method" if self.static else "method")
@@ -327,9 +336,10 @@ class FieldInfo(object):
     """A field declared inside a class."""
 
     __slots__ = ("name", "value", "visibility", "static", "defining_class",
-                 "code", "meta", "const", "slot")
+                 "code", "meta", "const", "slot", "type", "strict")
 
-    def __init__(self, name: str, value, modifiers: list = None):
+    def __init__(self, name: str, value, modifiers: list = None, type=None,
+                 strict=False):
         visibility, static = _resolve_modifiers(name, modifiers or [])
         self.name = name
         self.value = value
@@ -341,6 +351,8 @@ class FieldInfo(object):
         self.meta = None
         self.const = UNBOUND
         self.slot = 0
+        self.type = type
+        self.strict = strict
 
     def __repr__(self):
         return f"FieldInfo({self.visibility} field {self.name})"

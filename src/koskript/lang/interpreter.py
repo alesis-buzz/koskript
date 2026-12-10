@@ -120,9 +120,16 @@ class KoskriptInterpreter(object):
             frame = value.frame
             if frame is None:
                 frame = EMPTY_FRAME
-            return value.code(
-                self, value.closure,
-                self._bind_kwargs(value.params, values, kwargs), frame)
+            bound = self._bind_kwargs(value.params, values, kwargs)
+            if value.strict:
+                self._check_param_types(value.name, value.params,
+                                        value.param_types, bound)
+            result = value.code(self, value.closure, bound, frame)
+            if value.strict and value.return_type:
+                self.check_type(
+                    result, value.return_type,
+                    f"return value of '{value.name}'")
+            return result
 
         if kind is BoundMethod:
             return self._invoke_method_values(
@@ -182,7 +189,14 @@ class KoskriptInterpreter(object):
         if frame is None:
             frame = EMPTY_FRAME
         values = self._bind_kwargs(func.params, values, kwargs)
-        return func.code(self, func.closure, values, frame)
+        if func.strict:
+            self._check_param_types(func.name, func.params,
+                                    func.param_types, values)
+        result = func.code(self, func.closure, values, frame)
+        if func.strict and func.return_type:
+            self.check_type(
+                result, func.return_type, f"return value of '{func.name}'")
+        return result
 
     def _bind_kwargs(self, params, values, kwargs):
         params = list(params)
@@ -202,6 +216,68 @@ class KoskriptInterpreter(object):
                         f"unexpected keyword argument '{key}'")
                 result[params.index(key)] = value
         return result
+
+    # TYPE ANNOTATIONS ##########################################################
+
+    def _check_param_types(self, owner, params, param_types, values):
+        for name, type_name, value in zip(params, param_types, values):
+            if type_name:
+                self.check_type(
+                    value, type_name, f"parameter '{name}' of '{owner}'")
+
+    def check_type(self, value, type_name, context):
+        """Enforce an annotation in a `!strict` source.
+
+        Without `!strict` this is never called: annotations are only
+        documentation.
+        """
+        name = (type_name or "").strip()
+        if not name or name in ("any", "Any"):
+            return value
+
+        if name == "int":
+            ok = type(value) is int
+        elif name in ("float", "number"):
+            ok = type(value) in (int, float)
+        elif name in ("string", "str"):
+            ok = type(value) is str
+        elif name == "bytes":
+            ok = isinstance(value, (bytes, bytearray))
+        elif name == "bool":
+            ok = type(value) is bool
+        elif name in ("null", "void"):
+            ok = value is None
+        elif name == "array":
+            ok = type(value) is list
+        elif name == "map":
+            ok = type(value) is dict
+        elif name == "function":
+            ok = isinstance(value, (Function, BoundMethod)) or callable(value)
+        elif name == "class":
+            ok = isinstance(value, KoskriptClass)
+        elif name == "instance":
+            ok = isinstance(value, KoskriptInstance)
+        elif name == "namespace":
+            ok = isinstance(value, Namespace)
+        elif name == "module":
+            ok = isinstance(value, Module)
+        elif name in ("error", "Error"):
+            ok = isinstance(value, (ErrorInstance, ErrorType))
+        elif isinstance(value, KoskriptInstance):
+            ok = any(klass.name == name for klass in value.klass.mro())
+        elif isinstance(value, KoskriptClass):
+            ok = value.name == name
+        else:
+            ok = False
+
+        if not ok:
+            if isinstance(value, KoskriptInstance):
+                actual = value.klass.name
+            else:
+                actual = type(value).__name__
+            raise Errors.MismatchType(
+                f"{context} must be {name}, got {actual}")
+        return value
 
     def call_member_values(self, container, name: str, values: list, kwargs=None):
         """Call ``container.name(values)`` without materializing a bound method."""
@@ -253,6 +329,10 @@ class KoskriptInterpreter(object):
                     defining_class, field = found
                     if field.visibility == "private":
                         self._check_private(field, defining_class)
+                    if field.strict and field.type:
+                        self.check_type(
+                            value, field.type,
+                            f"field '{field.name}' of '{instance.klass.name}'")
                     instance.fields[field.slot] = value
                     return
                 self._member_set(instance, attr, value)
@@ -261,7 +341,11 @@ class KoskriptInterpreter(object):
 
     def _invoke_method_values(self, info: MethodInfo, instance, values: list, kwargs=None):
         values = self._bind_kwargs(info.params, values, kwargs)
+        if info.strict:
+            self._check_param_types(info.name, info.params,
+                                    info.param_types, values)
         decorated = info.decorated
+        result = None
         if decorated is not None:
             frames = self.method_frames
             frame = (instance, info.defining_class, info)
@@ -270,14 +354,20 @@ class KoskriptInterpreter(object):
                 # Wrappers created at class-definition time also get the
                 # invocation frame, so `this` and `::Method()` work in them.
                 if type(decorated) is Function:
-                    return decorated.code(
+                    result = decorated.code(
                         self, decorated.closure, values, frame)
-                return self.call_value(decorated, values)
+                else:
+                    result = self.call_value(decorated, values)
             finally:
                 frames.pop()
-        return info.code(
-            self, info.closure, values,
-            (instance, info.defining_class, info))
+        else:
+            result = info.code(
+                self, info.closure, values,
+                (instance, info.defining_class, info))
+        if info.strict and info.return_type:
+            self.check_type(
+                result, info.return_type, f"return value of '{info.name}'")
+        return result
 
     def apply_decorators(self, env, decorators: list, value):
         """Apply ``@decorator`` expressions to ``value``, bottom-up.
@@ -313,7 +403,8 @@ class KoskriptInterpreter(object):
     # CLASS EXPRESSIONS #########################################################
 
     def define_class(self, name, parent_name, parent, closure, field_specs,
-                     method_specs, constructor_spec, constructor_count):
+                     method_specs, constructor_spec, constructor_count,
+                     strict=False):
         if parent is not None and not isinstance(parent, KoskriptClass):
             raise Errors.RuntimeError(f"'{parent_name}' is not a class")
 
@@ -321,7 +412,8 @@ class KoskriptInterpreter(object):
         klass.closure = closure
 
         for field, value_code, value_scope, const in field_specs:
-            info = FieldInfo(field.name, field.value, field.modifiers)
+            info = FieldInfo(field.name, field.value, field.modifiers,
+                             type=field.type, strict=strict)
 
             if info.static:
                 raise Errors.RuntimeError(
@@ -348,7 +440,9 @@ class KoskriptInterpreter(object):
         for method, code, decorators in method_specs:
             info = MethodInfo(
                 method.name, method.params, method.body,
-                method.modifiers, is_constructor=False
+                method.modifiers, is_constructor=False,
+                param_types=method.param_types,
+                return_type=method.return_type, strict=strict
             )
 
             if info.name in klass.methods or info.name in klass.fields:
@@ -383,7 +477,9 @@ class KoskriptInterpreter(object):
             method, code = constructor_spec
             constructor = MethodInfo(
                 method.name, method.params, method.body,
-                method.modifiers, is_constructor=True
+                method.modifiers, is_constructor=True,
+                param_types=method.param_types,
+                return_type=method.return_type, strict=strict
             )
 
             if constructor.static:
@@ -412,7 +508,7 @@ class KoskriptInterpreter(object):
                 closure = defining_class.closure
                 for info in defining_class.fields.values():
                     if info.const is not UNBOUND:
-                        const_fields.append((info.slot, info.const))
+                        const_fields.append((info.slot, info, info.const))
                     else:
                         dyn_fields.append((info.slot, closure, info))
             specs = (const_fields, dyn_fields)
@@ -420,7 +516,11 @@ class KoskriptInterpreter(object):
 
         const_fields, dyn_fields = specs
         fields = instance.fields
-        for slot, value in const_fields:
+        for slot, info, value in const_fields:
+            if info.strict and info.type:
+                self.check_type(
+                    value, info.type,
+                    f"field '{info.name}' of '{klass.name}'")
             fields[slot] = value
 
         frames = self.method_frames
@@ -428,7 +528,12 @@ class KoskriptInterpreter(object):
             env = Scope(closure, info.meta)
             frames.append((instance, info.defining_class, None))
             try:
-                fields[slot] = info.code(env)
+                value = info.code(env)
+                if info.strict and info.type:
+                    self.check_type(
+                        value, info.type,
+                        f"field '{info.name}' of '{klass.name}'")
+                fields[slot] = value
             finally:
                 frames.pop()
 
@@ -439,9 +544,13 @@ class KoskriptInterpreter(object):
         if constructor is not False:
             if constructor.visibility == "private":
                 self._check_private(constructor, constructor.defining_class)
+            bound = self._bind_kwargs(constructor.params, values, kwargs)
+            if constructor.strict:
+                self._check_param_types(
+                    constructor.name, constructor.params,
+                    constructor.param_types, bound)
             constructor.code(
-                self, constructor.closure,
-                self._bind_kwargs(constructor.params, values, kwargs),
+                self, constructor.closure, bound,
                 (instance, constructor.defining_class, constructor))
 
         return instance
@@ -676,6 +785,10 @@ class KoskriptInterpreter(object):
             defining_class, field = found
             if field.visibility == "private":
                 self._check_private(field, defining_class)
+            if field.strict and field.type:
+                self.check_type(
+                    value, field.type,
+                    f"field '{field.name}' of '{klass.name}'")
             container.fields[field.slot] = value
             return
 

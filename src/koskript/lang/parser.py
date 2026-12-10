@@ -152,6 +152,13 @@ class Parser(object):
     def parse_statement(self):
         kind = self._current().type
 
+        if kind == "!":
+            # `!strict` turns annotations into runtime checks for this source.
+            nxt = self.tokens[self.pos + 1] if self.pos + 1 < len(self.tokens) else None
+            if nxt is not None and nxt.type == "NAME" and nxt.value == "strict":
+                self.pos += 2
+                return StrictDirective()
+
         if kind == "let" or kind == "const":
             return self.parse_declaration()
         if kind == "fun" or kind == "wrapper":

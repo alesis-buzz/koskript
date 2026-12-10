@@ -577,9 +577,17 @@ class _Unit(object):
 
     def emit_statement(self, node, scope, env, result=False):
         kind = type(node)
+        if kind is StrictDirective:
+            return
         if kind is LocalDecl or kind is ConstDecl:
             index = scope.names[node.name]
             source = self.inline(node.value, scope, env)
+            if self.compiler.strict and node.type:
+                value_temp = self.new_temp()
+                self.line(f"{value_temp} = {source}")
+                context = f"variable '{node.name}'"
+                self.line(f"_i.check_type({value_temp}, {node.type!r}, {context!r})")
+                source = value_temp
             self.line(f"{env}.values[{index}] = {source}")
         elif kind is DeclStmt:
             self._emit_assign(node, scope, env)
@@ -644,6 +652,9 @@ class _Unit(object):
             target = f"{target}.parent"
         value_temp = self.new_temp()
         self.line(f"{value_temp} = {source}")
+        if self.compiler.strict and node.type:
+            context = f"variable '{node.name}'"
+            self.line(f"_i.check_type({value_temp}, {node.type!r}, {context!r})")
         self.line(f"if {target}.values[{index}] is UNBOUND:")
         self.indent += 1
         self.line(f"assign_name({env}, {node.name!r}, {value_temp})")
@@ -670,9 +681,11 @@ class _Unit(object):
             implicit_return=node.implicit_return)
         code_const = self.add_const(code)
         params_const = self.add_const(tuple(node.params))
+        types_const = self.add_const(tuple(node.param_types))
         source = (
             f"Function({params_const}, {code_const}, {env}, "
-            f"_i._current_frame(), {node.name!r}, _i)")
+            f"_i._current_frame(), {node.name!r}, _i, {types_const}, "
+            f"{node.return_type!r}, {self.compiler.strict!r})")
         if node.decorators:
             decorators = [
                 self.compiler._compile_expression(decorator, scope)
@@ -734,7 +747,8 @@ class _Unit(object):
         self.line(
             f"{env}.values[{index}] = _i.define_class({node.name!r}, "
             f"{node.parent_name!r}, {parent_source}, {env}, {fields_const}, "
-            f"{methods_const}, {constructor_const}, {len(node.constructors)})")
+            f"{methods_const}, {constructor_const}, {len(node.constructors)}, "
+            f"{self.compiler.strict!r})")
 
     def _emit_namespace_def(self, node, scope, env):
         for statement in node.body:
@@ -953,6 +967,9 @@ class Compiler(object):
     def __init__(self, interpreter):
         self.interp = interpreter
         self.base_dir = None
+        # Set per chunk: a source that starts with `!strict` enforces the
+        # annotations it declares.
+        self.strict = False
 
     # ENTRY POINT ###############################################################
 
@@ -961,6 +978,12 @@ class Compiler(object):
         # a program made of a single statement may arrive as a bare node
         if type(statements) is not list:
             statements = [statements]
+        # `!strict` is a directive, not a statement: it applies to the whole
+        # source it appears in and emits no code.
+        self.strict = any(type(stmt) is StrictDirective for stmt in statements)
+        if self.strict:
+            statements = [stmt for stmt in statements
+                          if type(stmt) is not StrictDirective]
         scope = self.interp.root_info if scope_info is None else scope_info
         self.base_dir = base_dir
         self._predeclare(statements, scope)
