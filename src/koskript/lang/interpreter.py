@@ -1,8 +1,43 @@
 import inspect
+import re
+import string
 
 from .emtypes import *
 from .errors import Errors
 from .compiler import Compiler
+
+
+_SENSITIVE_PREFIXES = ("f_", "gi_", "cr_", "ag_", "tb_", "co_")
+
+
+def _is_forbidden_attr(attr: str) -> bool:
+    """Attributes scripts may never read on host (Python) objects.
+
+    Covers dunders and other private names (leading ``_``), ``mro`` and
+    the frame introspection attributes (``f_globals``, ``gi_frame``,
+    ``cr_frame``, ...). Koskript's own fields/methods are resolved before
+    this policy applies, so native private members keep working.
+    """
+    return (attr.startswith("_") or attr == "mro"
+            or attr.startswith(_SENSITIVE_PREFIXES))
+
+
+class _SafeFormatter(string.Formatter):
+    """``str.format`` replacement that rejects sensitive traversal.
+
+    CPython's format mini-language performs its own ``getattr`` for
+    ``{0.attr}`` fields, bypassing ``_python_getattr`` (K-01). Overriding
+    ``get_field`` applies the same policy here; nested fields inside
+    format specs also pass through ``get_field``, so they are covered.
+    """
+
+    def get_field(self, field_name, args, kwargs):
+        for match in re.finditer(r"\.([^.\[\]]+)", field_name):
+            attr = match.group(1)
+            if _is_forbidden_attr(attr) or attr in ("format", "format_map"):
+                raise Errors.RuntimeError(
+                    f"access to attribute '{attr}' via format is not allowed")
+        return super().get_field(field_name, args, kwargs)
 
 
 class KoskriptInterpreter(object):
@@ -758,9 +793,23 @@ class KoskriptInterpreter(object):
         return self._python_getattr(container, attr)
 
     def _python_getattr(self, container, attr: str):
+        if isinstance(container, str) and attr in ("format", "format_map"):
+            # str.format traverses attributes inside CPython, outside the
+            # checks below; route it through the safe formatter instead.
+            text = container
+            if attr == "format":
+                return lambda *args, **kwargs: _SafeFormatter().format(
+                    text, *args, **kwargs)
+            return lambda mapping: _SafeFormatter().vformat(
+                text, (), mapping)
+
         if attr.startswith("__") and attr.endswith("__"):
             raise Errors.RuntimeError(
                 f"access to dunder attribute '{attr}' is not allowed")
+
+        if _is_forbidden_attr(attr):
+            raise Errors.RuntimeError(
+                f"access to attribute '{attr}' is not allowed")
 
         try:
             return getattr(container, attr)
@@ -796,6 +845,9 @@ class KoskriptInterpreter(object):
             if attr == "name":
                 raise Errors.RuntimeError(
                     "the name of an error cannot be modified")
+            if attr == "native":
+                raise Errors.ProtectedObject(
+                    "the native exception of an error cannot be modified")
             container.fields[attr] = value
             return
 
@@ -818,12 +870,10 @@ class KoskriptInterpreter(object):
         if container is None:
             raise Errors.MismatchType("cannot assign members on null")
 
-        if attr.startswith("__") and attr.endswith("__"):
-            raise Errors.RuntimeError(
-                f"access to dunder attribute '{attr}' is not allowed")
-
-        try:
-            setattr(container, attr, value)
-        except AttributeError:
-            raise Errors.MismatchType(
-                f"cannot assign member on {type(container).__name__}")
+        # K-05: never setattr on host objects. Scripts may only write
+        # Koskript values (handled above: maps, instance fields, error
+        # fields, module members); host state stays writable only from
+        # host code itself.
+        raise Errors.ProtectedObject(
+            f"cannot assign member '{attr}' on host object of type "
+            f"{type(container).__name__}")

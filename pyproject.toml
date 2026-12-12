@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=61", "setuptools-scm>=8,<9"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "koskript"
-version = "1.5.0"
+dynamic = ["version"]
 description = "A programming language fully embedded in Python."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -40,6 +40,10 @@ dependencies = []
 
 [project.urls]
 Homepage = "https://github.com/alesis-buzz/koskript"
+
+[tool.setuptools_scm]
+# The version comes from the git tag (PEP 440). Release tags must be clean
+# versions such as `1.5.0`; commits after a tag get a `1.5.1.devN` version.
 
 [tool.setuptools.package-data]
 koskript = ["*.json", "*.txt"]
