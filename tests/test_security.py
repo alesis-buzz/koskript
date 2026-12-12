@@ -31,6 +31,10 @@ def host_gen():
     yield 1
 
 
+async def host_agen():
+    yield 1
+
+
 class Box:
     def __init__(self):
         self.x = 1
@@ -82,6 +86,35 @@ class HostObjectTest(unittest.TestCase):
         self.rt.register("gen", host_gen())
         with self.assertRaises(Errors.RuntimeError):
             self.run_code("gen.gi_frame")
+
+    def test_async_generator_frames_blocked(self):
+        self.rt.register("agen", host_agen())
+        for code in ("agen.ag_frame", "agen.ag_code",
+                     "agen.ag_code.co_filename",
+                     '"{0.ag_frame}".format(agen)'):
+            with self.assertRaises(Errors.RuntimeError, msg=code):
+                self.run_code(code)
+
+    def test_traceback_and_code_objects_blocked(self):
+        try:
+            1 / 0
+        except ZeroDivisionError as exc:
+            self.rt.register("tbhost", exc.__traceback__)
+        for code in ("tbhost.tb_frame", "tbhost.tb_next",
+                     "host_fn.co_consts", "host_fn.co_filename"):
+            with self.assertRaises(Errors.RuntimeError, msg=code):
+                self.run_code(code)
+
+    def test_loadcode_works_without_exposing_runtime(self):
+        self.assertEqual(self.run_code('loadcode("return 40 + 2")()'), 42)
+        fn = self.rt["loadcode"]
+        self.assertIsNone(getattr(fn, "__self__", None))
+
+    def test_error_native_cannot_be_shadowed(self):
+        code = ('error E (err) { err.message = "x" }\n'
+                'try { throw E() } catch e { e.native = 1 }')
+        with self.assertRaises(Errors.ProtectedObject):
+            self.run_code(code)
 
     def test_format_traversal_blocked(self):
         with self.assertRaises(Errors.RuntimeError) as ctx:
@@ -166,6 +199,18 @@ class ImportSecurityTest(unittest.TestCase):
             with self.assertRaises(Errors.RuntimeError) as ctx:
                 self.rt.execute_module(str(secret))
             self.assertNotIn(CANARY, str(ctx.exception))
+
+    def test_import_not_found_does_not_leak_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            self.write(root / "app.kos",
+                       'import "missing_xyz" as m\nconst v = 1\n')
+            with self.assertRaises(Errors.RuntimeError) as ctx:
+                self.rt.execute_module(str(root / "app.kos"))
+            message = str(ctx.exception)
+            self.assertIn("not found", message)
+            self.assertNotIn(str(root), message)
+            self.assertNotIn("looked for", message)
 
     def test_relative_import_still_works(self):
         with tempfile.TemporaryDirectory() as directory:

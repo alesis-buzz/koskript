@@ -105,12 +105,17 @@ Details and limits:
 - `new PyClass(args)` calls the Python constructor with positional arguments.
 - Attribute reads use `getattr`. Attribute writes from scripts are only
   allowed on Koskript values (maps, instance fields, error fields and module
-  members); writes on host (Python) objects raise `ProtectedObject`, so a
-  script cannot mutate shared host state. Host code can still mutate its own
-  objects from Python, including from methods called by scripts.
+  members); writes on host (Python) objects raise `ProtectedObject`. Note
+  that this only blocks attribute assignment: mutable host collections
+  exposed by reference (a list passed to a script, or a host dict used as a
+  map) can still be mutated through their mutating methods or item/field
+  writes, because Koskript maps are Python dicts and values are passed
+  as-is. Do not expose shared mutable state to untrusted scripts. Host code
+  can still mutate its own objects from Python, including from methods
+  called by scripts.
 - Static attributes and static methods are available from the class.
 - Private attributes (starting with `_`), `mro`, and the frame attributes
-  (`f_*`, `gi_*`, `cr_*`) are blocked, so scripts cannot reach Python
+  (`f_*`, `gi_*`, `cr_*`, `ag_*`, `tb_*`, `co_*`) are blocked, so scripts cannot reach Python
   internals such as `__class__` or `__dict__`. The same policy applies to
   attribute traversal inside `str.format` / `str.format_map` fields.
 - A Koskript class cannot `extends` a Python class.

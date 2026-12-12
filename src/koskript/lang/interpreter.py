@@ -7,7 +7,7 @@ from .errors import Errors
 from .compiler import Compiler
 
 
-_SENSITIVE_PREFIXES = ("f_", "gi_", "cr_")
+_SENSITIVE_PREFIXES = ("f_", "gi_", "cr_", "ag_", "tb_", "co_")
 
 
 def _is_forbidden_attr(attr: str) -> bool:
@@ -732,6 +732,9 @@ class KoskriptInterpreter(object):
             if attr == "name":
                 raise Errors.RuntimeError(
                     "the name of an error cannot be modified")
+            if attr == "native":
+                raise Errors.ProtectedObject(
+                    "the native exception of an error cannot be modified")
             container.fields[attr] = value
             return
 

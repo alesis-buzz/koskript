@@ -71,7 +71,7 @@ class KoskriptRuntime(object):
 
         # expose `loadcode` to scripts: compiles a source string into a
         # callable that runs it in this runtime
-        self.register("loadcode", self._loadcode_host)
+        self.register("loadcode", lambda code: self.compile(str(code)))
 
     def register(self, name: str, value):
         """Expose a Python value or callable to scripts.
@@ -160,9 +160,6 @@ class KoskriptRuntime(object):
 
         return run
 
-    def _loadcode_host(self, code):
-        return self.compile(str(code))
-
     def execute_module(self, path: str):
         """Execute ``path`` as a Koskript module and return the module.
 
@@ -216,9 +213,8 @@ class KoskriptRuntime(object):
         candidates = self._module_candidates(path, base_dir, _from_host)
         real = next((item for item in candidates if os.path.isfile(item)), None)
         if real is None:
-            looked = ", ".join(f"'{item}'" for item in candidates)
             raise Errors.RuntimeError(
-                f"module '{path}' not found (looked for {looked})")
+                f"module '{path}' not found")
 
         if not real.lower().endswith(".kos"):
             raise Errors.RuntimeError(
