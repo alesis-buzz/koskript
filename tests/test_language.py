@@ -378,6 +378,7 @@ class LanguageTest(unittest.TestCase):
             (root / "sub" / "app.kos").write_text(
                 'import "../helpers" as h\n'
                 "const value = h.double(21)\n", encoding="utf-8")
+            self.rt.add_import_path(str(root))
             module = self.rt.execute_module(str(root / "sub" / "app.kos"))
             self.assertEqual(module["value"], 42)
 

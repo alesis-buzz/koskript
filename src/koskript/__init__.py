@@ -1,4 +1,5 @@
 import pathlib
+import re
 
 from .lang.emtypes import (KoskriptObject, Module, Namespace, Scope, ScopeInfo,
                            ThrownSignal)
@@ -11,6 +12,19 @@ import os
 
 def _wrap(value):
     return value if isinstance(value, KoskriptObject) else KoskriptObject(value=value)
+
+
+def _is_absolute_import(path: str) -> bool:
+    """True for POSIX, Windows drive and UNC absolute paths."""
+    return (os.path.isabs(path) or path.startswith("\\\\")
+            or re.match(r"[A-Za-z]:", path) is not None)
+
+
+def _within(base, target):
+    try:
+        return os.path.commonpath([base, target]) == base
+    except ValueError:
+        return False
 
 
 # How many compiled sources a runtime keeps. Running the same script again is
@@ -159,7 +173,7 @@ class KoskriptRuntime(object):
         """
         base_dir = os.path.dirname(self._loading[-1]) if self._loading else None
         try:
-            return self._load_module(path, base_dir)
+            return self._load_module(path, base_dir, _from_host=True)
         except ThrownSignal as signal:
             raise self.__interpreter__._uncaught(signal) from None
 
@@ -170,28 +184,53 @@ class KoskriptRuntime(object):
             ast = [ast]
         return ast
 
-    def _module_candidates(self, path: str, base_dir: str) -> list:
-        """Absolute paths tried for ``import "path"``, in search order."""
-        bases = [None] if os.path.isabs(path) else [base_dir, *self._import_paths]
+    def _module_candidates(self, path: str, base_dir: str,
+                           _from_host: bool = False) -> list:
+        """Absolute paths tried for ``import "path"``, in search order.
+
+        Script imports are relative-only and always resolve to ``.kos``
+        files; containment inside the allowed directories is enforced in
+        :meth:`_load_module`. ``execute_module`` is a host API, so it may
+        pass an absolute path, but the ``.kos`` requirement still applies.
+        """
+        if _is_absolute_import(path):
+            if not _from_host:
+                raise Errors.RuntimeError(
+                    f"import path '{path}' must be relative")
+            bases = [None]
+        else:
+            bases = [base_dir, *self._import_paths]
         candidates = []
         for base in bases:
             candidate = path if base is None else os.path.join(base, path)
-            if not candidate.lower().endswith(".kos") \
-                    and not os.path.isfile(candidate):
+            if not candidate.lower().endswith(".kos"):
                 candidate += ".kos"
             candidates.append(os.path.realpath(candidate))
         return candidates
 
-    def _load_module(self, path: str, base_dir: str = None):
+    def _load_module(self, path: str, base_dir: str = None,
+                     _from_host: bool = False):
         if base_dir is None:
             base_dir = os.getcwd()
 
-        candidates = self._module_candidates(path, base_dir)
+        candidates = self._module_candidates(path, base_dir, _from_host)
         real = next((item for item in candidates if os.path.isfile(item)), None)
         if real is None:
             looked = ", ".join(f"'{item}'" for item in candidates)
             raise Errors.RuntimeError(
                 f"module '{path}' not found (looked for {looked})")
+
+        if not real.lower().endswith(".kos"):
+            raise Errors.RuntimeError(
+                f"module '{path}' is not a .kos file")
+
+        if not _from_host:
+            # K-04: script imports stay inside the importer's directory
+            # or a directory the host added with add_import_path().
+            allowed = [os.path.realpath(base_dir), *self._import_paths]
+            if not any(_within(root_dir, real) for root_dir in allowed):
+                raise Errors.RuntimeError(
+                    f"import '{path}' is outside the allowed directories")
 
         cached = self._modules.get(real)
         if cached is not None:
@@ -211,7 +250,16 @@ class KoskriptRuntime(object):
         try:
             ast = self._compile(code)
         except Errors.SyntaxError as e:
-            raise Errors.SyntaxError(f"module '{path}':\n{e}") from None
+            # str(e) embeds the offending source context (see
+            # lexer.format_syntax_error); never forward file content to
+            # the importing script, only the position (K-04).
+            match = re.search(r"line (\d+), column (\d+)", str(e))
+            if match:
+                location = f"line {match.group(1)}, column {match.group(2)}"
+            else:
+                location = "unknown location"
+            raise Errors.SyntaxError(
+                f"module '{path}': syntax error at {location}") from None
 
         interpreter = self.__interpreter__
         info = ScopeInfo(interpreter.root_info)
